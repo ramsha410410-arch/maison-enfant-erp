@@ -1,0 +1,247 @@
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = BASE_DIR / "kids_erp_pro.db"
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+def init_db():
+    with get_conn() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS branches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            city TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS garments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            branch_id INTEGER NOT NULL REFERENCES branches(id),
+            sku TEXT UNIQUE NOT NULL,
+            style_code TEXT NOT NULL,
+            name TEXT NOT NULL,
+            age_group TEXT NOT NULL,
+            color TEXT DEFAULT '',
+            season TEXT DEFAULT 'All',
+            image_path TEXT DEFAULT '',
+            cost_price REAL NOT NULL CHECK(cost_price >= 0),
+            sell_price REAL NOT NULL CHECK(sell_price >= 0),
+            stock_qty INTEGER NOT NULL DEFAULT 0 CHECK(stock_qty >= 0),
+            reorder_level INTEGER NOT NULL DEFAULT 5
+        );
+
+        CREATE TABLE IF NOT EXISTS invoices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            branch_id INTEGER NOT NULL REFERENCES branches(id),
+            invoice_no TEXT UNIQUE NOT NULL,
+            customer_name TEXT DEFAULT 'Walk-in',
+            customer_phone TEXT DEFAULT '',
+            payment_method TEXT NOT NULL,
+            subtotal REAL NOT NULL,
+            discount_amt REAL NOT NULL DEFAULT 0,
+            tax_amt REAL NOT NULL DEFAULT 0,
+            grand_total REAL NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS invoice_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+            garment_id INTEGER NOT NULL REFERENCES garments(id),
+            qty INTEGER NOT NULL CHECK(qty > 0),
+            unit_price REAL NOT NULL,
+            line_total REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS returns_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            branch_id INTEGER NOT NULL REFERENCES branches(id),
+            invoice_no TEXT NOT NULL,
+            garment_id INTEGER NOT NULL REFERENCES garments(id),
+            qty INTEGER NOT NULL CHECK(qty > 0),
+            refund_amount REAL NOT NULL,
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS stock_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            branch_id INTEGER NOT NULL REFERENCES branches(id),
+            garment_id INTEGER NOT NULL REFERENCES garments(id),
+            change_qty INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            ref_no TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS shifts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            branch_id INTEGER NOT NULL REFERENCES branches(id),
+            opened_at TEXT NOT NULL,
+            closed_at TEXT,
+            opening_cash REAL NOT NULL,
+            closing_cash REAL,
+            expected_cash REAL,
+            variance REAL,
+            status TEXT NOT NULL DEFAULT 'OPEN'
+        );
+        """)
+        conn.commit()
+
+def fetch_all(query, params=()):
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(query, params).fetchall()]
+
+def seed_demo_data():
+    with get_conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO branches (id, code, name, city) VALUES (1, 'RWP-F7', 'Atelier Flagship', 'Rawalpindi/Islamabad')")
+        conn.execute("INSERT OR IGNORE INTO branches (id, code, name, city) VALUES (2, 'ISB-BH', 'Beverly Boutique', 'Islamabad')")
+        conn.commit()
+
+    if fetch_all("SELECT COUNT(*) AS c FROM garments")[0]["c"] > 0:
+        return
+
+    now = datetime.now().isoformat(timespec="seconds")
+    seed_rows = [
+        (1, "KG-FRK-34Y-BLSH", "FRK-901", "Silk organza Party Frock", "3-4Y", "Blush Rose", "Winter", "assets/frock.jpg", 2400, 4800, 10, 4),
+        (1, "KG-JKT-56Y-INDG", "JKT-704", "Shearling Collar Denim Jacket", "5-6Y", "Indigo", "Winter", "assets/jacket.jpg", 2900, 5600, 3, 5),
+        (1, "KG-HOD-78Y-OAT", "HOD-512", "Heavyweight Loopback Hoodie", "7-8Y", "Oatmeal", "Winter", "assets/hoodie.jpg", 1850, 3600, 14, 5),
+        (1, "KG-JOG-23Y-SGE", "JOG-308", "Organic Cotton Lounge Set", "2-3Y", "Sage", "All", "assets/joggers.jpg", 1500, 2950, 2, 4),
+    ]
+    with get_conn() as conn:
+        for r in seed_rows:
+            cur = conn.execute(
+                """INSERT INTO garments
+                   (branch_id, sku, style_code, name, age_group, color, season, image_path, cost_price, sell_price, stock_qty, reorder_level)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                r
+            )
+            conn.execute(
+                """INSERT INTO stock_ledger (branch_id, garment_id, change_qty, reason, ref_no, created_at)
+                   VALUES (?, ?, ?, 'OPENING_STOCK', 'SEED-01', ?)""",
+                (r[0], cur.lastrowid, r[10], now)
+            )
+        conn.commit()
+
+def receive_size_pack(branch_id, style_code, name, color, season, image_path, supplier_ref, cost_price, sell_price, pack_qty_by_age, reorder_level=4):
+    now = datetime.now().isoformat(timespec="seconds")
+    ref = f"PACK-{supplier_ref.strip() or datetime.now().strftime('%H%M%S')}"
+    with get_conn() as conn:
+        for age_group, qty in pack_qty_by_age.items():
+            if qty <= 0:
+                continue
+            sku = f"KG-{style_code.strip().upper()}-{age_group}-{color[:3].upper() or 'STD'}"
+            existing = conn.execute("SELECT id FROM garments WHERE sku = ?", (sku,)).fetchone()
+            if existing:
+                gid = existing["id"]
+                conn.execute(
+                    "UPDATE garments SET stock_qty = stock_qty + ?, cost_price = ?, sell_price = ? WHERE id = ?",
+                    (qty, cost_price, sell_price, gid)
+                )
+            else:
+                cur = conn.execute(
+                    """INSERT INTO garments
+                       (branch_id, sku, style_code, name, age_group, color, season, image_path, cost_price, sell_price, stock_qty, reorder_level)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (branch_id, sku, style_code.strip().upper(), name.strip(), age_group, color.strip(),
+                     season, image_path.strip(), cost_price, sell_price, qty, reorder_level)
+                )
+                gid = cur.lastrowid
+            conn.execute(
+                """INSERT INTO stock_ledger (branch_id, garment_id, change_qty, reason, ref_no, created_at)
+                   VALUES (?, ?, ?, 'PACK_IN', ?, ?)""",
+                (branch_id, gid, qty, ref, now)
+            )
+        conn.commit()
+    return ref
+
+def checkout_cart(branch_id, cart, customer_name, customer_phone, payment_method, discount_amt, tax_pct):
+    if not cart:
+        raise ValueError("Cart is empty.")
+    now = datetime.now().isoformat(timespec="seconds")
+    inv_no = "INV-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+    subtotal = sum(i["qty"] * i["unit_price"] for i in cart)
+    discount_amt = max(0.0, min(float(discount_amt), subtotal))
+    tax_amt = round((subtotal - discount_amt) * (float(tax_pct) / 100.0), 2)
+    grand_total = round(subtotal - discount_amt + tax_amt, 2)
+
+    with get_conn() as conn:
+        for i in cart:
+            row = conn.execute("SELECT stock_qty, name FROM garments WHERE id = ?", (i["garment_id"],)).fetchone()
+            if not row or row["stock_qty"] < i["qty"]:
+                raise ValueError(f"Insufficient stock for {row['name'] if row else 'item'}.")
+        cur = conn.execute(
+            """INSERT INTO invoices
+               (branch_id, invoice_no, customer_name, customer_phone, payment_method, subtotal, discount_amt, tax_amt, grand_total, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (branch_id, inv_no, customer_name.strip() or "Walk-in", customer_phone.strip(),
+             payment_method, subtotal, discount_amt, tax_amt, grand_total, now)
+        )
+        inv_id = cur.lastrowid
+        for i in cart:
+            line_total = round(i["qty"] * i["unit_price"], 2)
+            conn.execute(
+                "INSERT INTO invoice_items (invoice_id, garment_id, qty, unit_price, line_total) VALUES (?, ?, ?, ?, ?)",
+                (inv_id, i["garment_id"], i["qty"], i["unit_price"], line_total)
+            )
+            conn.execute("UPDATE garments SET stock_qty = stock_qty - ? WHERE id = ?", (i["qty"], i["garment_id"]))
+            conn.execute(
+                "INSERT INTO stock_ledger (branch_id, garment_id, change_qty, reason, ref_no, created_at) VALUES (?, ?, ?, 'SALE', ?, ?)",
+                (branch_id, i["garment_id"], -i["qty"], inv_no, now)
+            )
+        conn.commit()
+    return inv_no, subtotal, discount_amt, tax_amt, grand_total
+
+def record_return(branch_id, invoice_no, garment_id, qty, refund_amount, reason):
+    now = datetime.now().isoformat(timespec="seconds")
+    ref = f"RET-{invoice_no.strip() or 'WALKIN'}"
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO returns_log (branch_id, invoice_no, garment_id, qty, refund_amount, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (branch_id, invoice_no.strip() or "WALKIN", garment_id, qty, refund_amount, reason, now)
+        )
+        conn.execute("UPDATE garments SET stock_qty = stock_qty + ? WHERE id = ?", (qty, garment_id))
+        conn.execute(
+            "INSERT INTO stock_ledger (branch_id, garment_id, change_qty, reason, ref_no, created_at) VALUES (?, ?, ?, 'RETURN_IN', ?, ?)",
+            (branch_id, garment_id, qty, ref, now)
+        )
+        conn.commit()
+
+def open_shift(branch_id, opening_cash):
+    if fetch_all("SELECT id FROM shifts WHERE branch_id = ? AND status = 'OPEN'", (branch_id,)):
+        raise ValueError("A shift is already open for this branch.")
+    now = datetime.now().isoformat(timespec="seconds")
+    with get_conn() as conn:
+        conn.execute("INSERT INTO shifts (branch_id, opened_at, opening_cash, status) VALUES (?, ?, ?, 'OPEN')", (branch_id, now, opening_cash))
+        conn.commit()
+
+def close_shift(branch_id, closing_cash):
+    rows = fetch_all("SELECT * FROM shifts WHERE branch_id = ? AND status = 'OPEN' ORDER BY id DESC LIMIT 1", (branch_id,))
+    if not rows:
+        raise ValueError("No open shift for this branch.")
+    s = rows[0]
+    cash_sales = fetch_all(
+        "SELECT COALESCE(SUM(grand_total), 0) AS t FROM invoices WHERE branch_id = ? AND payment_method = 'Cash' AND created_at >= ?",
+        (branch_id, s["opened_at"])
+    )[0]["t"]
+    refunds = fetch_all(
+        "SELECT COALESCE(SUM(refund_amount), 0) AS t FROM returns_log WHERE branch_id = ? AND created_at >= ?",
+        (branch_id, s["opened_at"])
+    )[0]["t"]
+    expected = round(s["opening_cash"] + cash_sales - refunds, 2)
+    variance = round(closing_cash - expected, 2)
+    now = datetime.now().isoformat(timespec="seconds")
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE shifts SET closed_at = ?, closing_cash = ?, expected_cash = ?, variance = ?, status = 'CLOSED' WHERE id = ?",
+            (now, closing_cash, expected, variance, s["id"])
+        )
+        conn.commit()
+    return expected, variance

@@ -1,0 +1,129 @@
+from html import escape
+from pathlib import Path
+import re
+import streamlit as st
+import streamlit.components.v1 as components
+
+from db import (
+    add_garment,
+    checkout_cart,
+    clear_garment_photo,
+    close_shift,
+    delete_garment,
+    delete_return_entry,
+    fetch_all,
+    get_active_shift,
+    get_invoice_with_items,
+    init_db,
+    open_shift,
+    receive_size_pack,
+    record_return,
+    seed_demo_data,
+    update_garment,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = BASE_DIR / "assets"
+OWNER_PIN = "2026"
+
+st.set_page_config(
+    page_title="Maison Enfant — Kids Garments ERP & POS",
+    page_icon="🧸",
+    layout="wide",
+)
+
+init_db()
+seed_demo_data()
+
+st.markdown(
+    """
+<style>
+.hero-banner {
+    background: linear-gradient(135deg, #FF6B6B 0%, #FF9F43 50%, #FFD166 100%);
+    padding: 20px 24px;
+    border-radius: 18px;
+    color: #FFFFFF;
+    margin-bottom: 18px;
+}
+.hero-banner h1 { color: #FFFFFF; margin: 0; font-size: 28px; }
+.hero-banner p { margin: 4px 0 0 0; font-size: 14px; opacity: 0.95; }
+.kpi-card {
+    border-radius: 16px;
+    padding: 16px 18px;
+    color: #FFFFFF;
+    margin-bottom: 10px;
+}
+.kpi-coral { background: linear-gradient(135deg, #FF6B6B, #FF8E53); }
+.kpi-mint  { background: linear-gradient(135deg, #2EC4B6, #06D6A0); }
+.kpi-grape { background: linear-gradient(135deg, #6C63FF, #8E85FF); }
+.kpi-gold  { background: linear-gradient(135deg, #FFB703, #FB8500); }
+.kpi-label { font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.6px; }
+.kpi-val   { font-size: 24px; font-weight: 800; margin-top: 4px; }
+.pill-ok   { background: #E0F7F4; color: #0F766E; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pill-low  { background: #FFE4E6; color: #BE123C; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pill-age  { background: #EDE9FE; color: #5B21B6; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.photo-box {
+    background: linear-gradient(135deg, #FFF5F5, #F3F0FF);
+    border: 1px dashed #D8B4FE;
+    border-radius: 12px;
+    padding: 28px 12px;
+    text-align: center;
+    color: #4C1D95;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+
+def _save_uploaded_photo(uploaded_file, prefix: str = "item") -> str:
+    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", uploaded_file.name)
+    target = ASSETS_DIR / f"{prefix}_{safe_name}"
+    target.write_bytes(uploaded_file.getbuffer())
+    return f"assets/{target.name}"
+
+
+def _resolve_image(image_path: str | None) -> Path | None:
+    if not image_path:
+        return None
+    raw = Path(image_path)
+    if raw.is_absolute() and raw.exists():
+        return raw
+    if raw.exists():
+        return raw
+    candidate = ASSETS_DIR / raw.name
+    return candidate if candidate.exists() else None
+
+
+def _render_garment_photo(garment: dict):
+    img_path = _resolve_image(garment.get("image_path"))
+    if img_path:
+        st.image(str(img_path), width="stretch")
+    else:
+        st.markdown(
+            f"<div class='photo-box'>🧸 {escape(garment['style_code'])}<br><small>{escape(garment['color'])} • Upload photo in Catalog Manager</small></div>",
+            unsafe_allow_html=True,
+        )
+
+
+def _render_invoice_html(inv: dict, items: list[dict]) -> str:
+    rows_html = "".join(
+        f"""
+        <tr>
+            <td>{escape(it['sku'])}</td>
+            <td>{escape(it['name'])} <span style="color:#6B7280;">({escape(it['age_group'])})</span></td>
+            <td style="text-align:center;">{it['qty']}</td>
+            <td style="text-align:right;">PKR {it['unit_price']:,.0f}</td>
+            <td style="text-align:right;">PKR {it['line_total']:,.0f}</td>
+        </tr>
+        """
+        for it in items
+    )
+    return f"""
+    <html>
+    <head>
+      <style>
+        body {{ font-family: Arial, sans-serif
