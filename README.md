@@ -1,65 +1,84 @@
-# 👕 Maison Enfant — Kids Garments ERP
+# 👶 Maison Enfant ERP (`kids_garments_erp_pro`)
 
-![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-Community%20Cloud-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![Storage](https://img.shields.io/badge/Supabase-Image%20Storage-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
+A full-stack **Retail ERP & Inventory Management** web application built with **Python**, **Streamlit**, and **Supabase (PostgreSQL + Storage)** for a kids' garments store.
 
-A multi-branch **Kids Garments ERP & POS** built with **Python**, **Streamlit**, and **Supabase (PostgreSQL + Storage)**. Designed for permanent cloud persistence across app restarts, garment image management, invoicing, and stock tracking.
+Designed for fast day-to-day store operations—combining relational database persistence, cloud-hosted product image storage, and an intuitive Streamlit interface.
 
-🔗 **Repository:** [ramsha410410-arch/maison-enfant-erp](https://github.com/ramsha410410-arch/maison-enfant-erp)
+**🔗 Repository:** `https://github.com/ramsha410410-arch/maison-enfant-erp`  
+**🚀 Live Demo:** `https://YOUR-STREAMLIT-APP-URL.streamlit.app` *(If sleeping after inactivity, click the wake-up button and wait ~30 seconds.)*
 
 ---
 
 ## ✨ Key Features
 
-| Module | Description |
-| :--- | :--- |
-| **🏪 Multi-Branch Management** | Track operations, catalog availability, and sales across branches |
-| **👗 Garments Catalog & Media** | Manage garment listings with cloud-hosted images via **Supabase Storage** (`garments` bucket) |
-| **🧾 Billing & Invoices** | Generate sales invoices with automatic inventory updates |
-| **📒 Stock Ledger** | Track every stock movement (inward, outward, adjustments) reliably in PostgreSQL |
-| **☁️ Permanent Cloud Storage** | Decoupled UI (Streamlit Cloud) and database/media (Supabase) so data never resets on reboot |
+- **Cloud Relational Database (Supabase PostgreSQL):** Persistent storage for products, inventory, and store transactions.
+- **Product Image Storage (Supabase Storage):** Direct upload and cloud hosting for garment product photos.
+- **Streamlit Web Interface:** Clean, responsive dashboard for managing catalog items and daily store workflows.
+- **Production-Ready Secrets Configuration:** Secure credential management via `.streamlit/secrets.toml` (gitignored).
 
 ---
 
 ## 🏗️ Architecture
 
-```text
-[ Buyer / Staff Browser ]
-           │
-           ▼
-[ Streamlit Community Cloud ]   ← Hosts app.py (UI & business logic)
-           │
-           ├──▶ [ Supabase PostgreSQL ]  ← branches, garments, invoices, stock_ledger
-           └──▶ [ Supabase Storage ]     ← garments image bucket
-🚀 Quick Start (Local Development)PowerShell# 1. Clone the repository
-git clone [https://github.com/ramsha410410-arch/maison-enfant-erp.git](https://github.com/ramsha410410-arch/maison-enfant-erp.git)
-cd maison-enfant-erp
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend / App** | Python, Streamlit |
+| **Database** | Supabase PostgreSQL |
+| **Image Storage** | Supabase Storage |
+| **Hosting** | Streamlit Community Cloud |
 
-# 2. Create and activate a virtual environment
+---
+
+## 🚀 Running Locally
+
+1. **Clone the repository**
+   ```bash
+   git clone [https://github.com/ramsha410410-arch/maison-enfant-erp.git](https://github.com/ramsha410410-arch/maison-enfant-erp.git)
+   cd maison-enfant-erp
+Create a virtual environment & install dependencies
+
+Bash
 python -m venv .venv
+# Windows PowerShell
 .\.venv\Scripts\Activate.ps1
-
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Run the app
-streamlit run app.py
-Bashgit clone [https://github.com/ramsha410410-arch/maison-enfant-erp.git](https://github.com/ramsha410410-arch/maison-enfant-erp.git)
-cd maison-enfant-erp
-python3 -m venv .venv
+# macOS / Linux
 source .venv/bin/activate
+
 pip install -r requirements.txt
+Configure Secrets
+Create .streamlit/secrets.toml with your Supabase credentials:
+
+Ini, TOML
+DATABASE_URL = "your-supabase-postgresql-url"
+SUPABASE_URL = "your-supabase-project-url"
+SUPABASE_KEY = "your-supabase-api-key"
+Run the app
+
+Bash
 streamlit run app.py
-🔐 Environment Secrets ConfigurationCreate a local file at .streamlit/secrets.toml (already ignored by .gitignore)—or paste these into Streamlit Community Cloud → Settings → Secrets:Ini, TOMLSUPABASE_URL = "[https://your-project-ref.supabase.co](https://your-project-ref.supabase.co)"
-SUPABASE_KEY = "your-supabase-key"
-DATABASE_URL = "postgresql://postgres.your-project-ref:password@pooler.supabase.com:5432/postgres"
-📁 Project Structuremaison-enfant-erp/
-├── app.py              # Main Streamlit application (UI, catalog, POS & billing)
-├── db.py               # Supabase PostgreSQL connection & database queries
-├── assets/             # Local sample garment images
-├── requirements.txt    # Python dependencies
-├── .gitignore          # Excludes .venv/, __pycache__/, and .streamlit/secrets.toml
-└── README.md           # Project documentation
-🌐 Deployment Notes (Streamlit Cloud + Supabase)Data persistence: All garments, invoices, stock ledger entries, and uploaded photos live permanently in Supabase—restarting or redeploying Streamlit never deletes data.Free-tier sleep behavior: If inactive for ~7 days, Streamlit Cloud puts the UI to sleep with a built-in "Yes, get this app back up!" button (~30s wake-up). On Supabase's free tier, keep the project active every few days or click Restore project in the Supabase dashboard if paused.👩‍💻 AuthorRimsha AhmadGitHub: @ramsha410410-archLinkedIn: rimsha-a-b7b774250
+Opens automatically at http://localhost:8501.
+
+☁️ Deploying to Streamlit Community Cloud
+Go to share.streamlit.io and connect ramsha410410-arch/maison-enfant-erp.
+
+Add your DATABASE_URL, SUPABASE_URL, and SUPABASE_KEY in App Settings → Secrets.
+
+Click Deploy.
+
+🧰 Tech Stack
+Language: Python
+
+Framework: Streamlit
+
+Database & Storage: Supabase (PostgreSQL + Storage)
+
+Deployment: Streamlit Community Cloud, Git & GitHub
+
+👩‍💻 Author
+Rimsha Ahmad
+
+Software Engineer | AI/ML & Full-Stack Developer
+
+GitHub: @ramsha410410-arch
+
+LinkedIn: Rimsha Ahmad
